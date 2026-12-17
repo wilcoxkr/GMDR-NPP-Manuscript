@@ -372,9 +372,13 @@ fxn_npp_master <- read.csv("C:\\Users\\K_WILCOX\\OneDrive - UNCG\\Current projec
   
   
     
-  } ### END SEM MODELS
+  } ### END SEM MODELS WITH RAW DATA
   
   
+    
+    
+    
+
     
     drt_model_bothSites_2021_fit <- psem(
       lm(ANPPrec ~ Drought + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr, data= data_2021),
@@ -434,7 +438,6 @@ fxn_npp_master <- read.csv("C:\\Users\\K_WILCOX\\OneDrive - UNCG\\Current projec
 ### ANPP and BNPP 2nd year of drought
 {
 
-
 npp_controls <- npp_master %>%
   filter(Drought==0) %>%
   group_by(Site, Year, Block, Paddock, npp_type) %>%
@@ -463,7 +466,7 @@ bnpp_drt <- npp_rr %>%
   dplyr::select(Site, Plot, Drought, Grazing_num, lnrr_npp) %>%
   rename(BNPPdrtRR=lnrr_npp)
 
-anpp_recov <- npp_rr %>%
+anpp_reLcov <- npp_rr %>%
   filter(Year %in% 2021:2023 & npp_type=="ANPP") %>%
   dplyr::select(Year, Site, Plot, lnrr_npp) %>%
   rename(anppRR_recovery=lnrr_npp)
@@ -521,40 +524,40 @@ anpp_recov <- npp_rr %>%
 ### Comm change (Euclidean distance of plot to control)
 ###
 {
-fxn_npp_rel <- fxn_npp_master %>%
-  group_by(Year, Site, Block, Paddock, Drought, Plot) %>%
-  mutate(rel_abun = ANPP_gm2/sum(ANPP_gm2)) %>%
-  ungroup()
-
-fxn_npp_wide <- fxn_npp_rel %>%
-  dplyr::select(-slope_simple, -Grazing, -ANPP_gm2) %>%
-  pivot_wider(names_from="fxn_type", values_from="rel_abun")
-
-env_df <- fxn_npp_wide %>% dplyr::select(Year:Plot)
-fxn_df <- fxn_npp_wide %>% dplyr::select(C4P_gm2:Forb_gm2)
-
-pc_fxn <- prcomp(fxn_df, scale.=T)
-
-fxn_scores <- bind_cols(env_df, as.data.frame(pc_fxn$x))
-
-
-fxn_controls <- fxn_scores %>%
-  filter(Drought == 0) %>%
-  select(Year, Site, Block, Paddock, PC1, PC2) %>%
-  rename(control_PC1 = PC1,
-         control_PC2 = PC2) %>%
-  group_by(Year, Site, Block, Paddock) %>%
-  summarize(control_PC1=mean(control_PC1),
-            control_PC2=mean(control_PC2)) %>%
-  ungroup()
-
-fxn_dist <- fxn_scores %>%
-  filter(Drought != 0) %>%
-  select(Year, Site, Block, Paddock, Plot, Drought, PC1, PC2) %>%
-  full_join(fxn_controls, by=c("Year","Site","Block","Paddock")) %>%
-  mutate(dist_to_control = sqrt((PC1 - control_PC1)^2 + (PC2 - control_PC2)^2)) %>%
-  rename(fxn_dist=dist_to_control) %>%
-  select(Year, Site, Plot, fxn_dist)
+# fxn_npp_rel <- fxn_npp_master %>%
+#   group_by(Year, Site, Block, Paddock, Drought, Plot) %>%
+#   mutate(rel_abun = ANPP_gm2/sum(ANPP_gm2)) %>%
+#   ungroup()
+# 
+# fxn_npp_wide <- fxn_npp_rel %>%
+#   dplyr::select(-slope_simple, -Grazing, -ANPP_gm2) %>%
+#   pivot_wider(names_from="fxn_type", values_from="rel_abun")
+# 
+# env_df <- fxn_npp_wide %>% dplyr::select(Year:Plot)
+# fxn_df <- fxn_npp_wide %>% dplyr::select(C4P_gm2:Forb_gm2)
+# 
+# pc_fxn <- prcomp(fxn_df, scale.=T)
+# 
+# fxn_scores <- bind_cols(env_df, as.data.frame(pc_fxn$x))
+# 
+# 
+# fxn_controls <- fxn_scores %>%
+#   filter(Drought == 0) %>%
+#   select(Year, Site, Block, Paddock, PC1, PC2) %>%
+#   rename(control_PC1 = PC1,
+#          control_PC2 = PC2) %>%
+#   group_by(Year, Site, Block, Paddock) %>%
+#   summarize(control_PC1=mean(control_PC1),
+#             control_PC2=mean(control_PC2)) %>%
+#   ungroup()
+# 
+# fxn_dist <- fxn_scores %>%
+#   filter(Drought != 0) %>%
+#   select(Year, Site, Block, Paddock, Plot, Drought, PC1, PC2) %>%
+#   full_join(fxn_controls, by=c("Year","Site","Block","Paddock")) %>%
+#   mutate(dist_to_control = sqrt((PC1 - control_PC1)^2 + (PC2 - control_PC2)^2)) %>%
+#   rename(fxn_dist=dist_to_control) %>%
+#   select(Year, Site, Plot, fxn_dist)
 
 }
 
@@ -562,26 +565,56 @@ fxn_dist <- fxn_scores %>%
 ### Annual relative abundance 
 ###
   {
-  fxn_npp_rel <- fxn_npp_master %>%
-    group_by(Year, Site, Block, Paddock, Drought, Plot) %>%
-    mutate(rel_abun = ANPP_gm2/sum(ANPP_gm2)) %>%
-    ungroup()
+    fxn_npp_rel <- fxn_npp_master %>%
+      group_by(Year, Site, Block, Paddock, Drought, Plot) %>%
+      mutate(rel_abun = ANPP_gm2/sum(ANPP_gm2)) %>%
+      ungroup()
   
-  annual_relabun_noCtrl <- fxn_npp_rel %>%
-    filter(Year %in% 2021:2023 & fxn_type=="AnnualGrass_gm2" & Drought > 0) %>%
-    dplyr::select(Site, Year, Plot, rel_abun) %>%
-    rename(AnnualRelabun=rel_abun)
-  
-  annual_relabun_2020 <- fxn_npp_rel %>%
-    filter(Year %in% 2021:2023 & fxn_type=="AnnualGrass_gm2" & Drought > 0) %>%
-    dplyr::select(Site, Year, Plot, rel_abun) %>%
-    rename(AnnualRelabun=rel_abun)
-  
-  annual_relabun_mean <- fxn_npp_rel %>%
-    filter(Year %in% 2021:2023 & fxn_type=="AnnualGrass_gm2" & Drought > 0) %>%
-    dplyr::select(Site, Year, Plot, rel_abun) %>%
-    group_by(Site, Plot) %>%
-    summarize(AnnualRelabunMean=mean(rel_abun, na.rm=T))
+    anpp_fxn_controls <-  fxn_npp_master %>%
+      filter(Drought==0) %>%
+      group_by(Site, Year, Block, Paddock, fxn_type) %>%
+      summarize(ctrl_anpp=mean(ANPP_gm2, na.rm=T), .groups="drop")
+    
+    anpp_fxn_rr <- fxn_npp_master %>%
+      filter(Drought != 0) %>%
+      full_join(anpp_fxn_controls, by=c("Year","Site","Block","Paddock", "fxn_type")) %>%
+      mutate(lnrr_anpp=log((ANPP_gm2+0.01)/(ctrl_anpp+0.01)), pchange_anpp=((ANPP_gm2+0.01)-(ctrl_anpp+0.01))/(ctrl_anpp+0.01)) %>%
+      mutate(diff_anpp=ANPP_gm2-ctrl_anpp+0.01) %>%
+      dplyr::select(Year:fxn_type, lnrr_anpp, diff_anpp)
+    
+    Annual_diff <- anpp_fxn_rr %>%
+      filter(Year %in% 2021:2023 & fxn_type=="AnnualGrass_gm2") %>%
+      dplyr::select(Year, Site, Plot, diff_anpp) %>%
+      rename(Annual_diff = diff_anpp)
+      
+    
+    C3P_diff <- anpp_fxn_rr %>%
+      filter(Year %in% 2021:2023 & fxn_type=="C3P_gm2") %>%
+      dplyr::select(Year, Site, Plot, diff_anpp) %>%
+      rename(C3P_diff = diff_anpp)
+    
+      
+    
+  #  fxn_npp_rel <- fxn_npp_master %>%
+  #   group_by(Year, Site, Block, Paddock, Drought, Plot) %>%
+  #   mutate(rel_abun = ANPP_gm2/sum(ANPP_gm2)) %>%
+  #   ungroup()
+  # 
+  # annual_relabun_noCtrl <- fxn_npp_rel %>%
+  #   filter(Year %in% 2021:2023 & fxn_type=="AnnualGrass_gm2" & Drought > 0) %>%
+  #   dplyr::select(Site, Year, Plot, rel_abun) %>%
+  #   rename(AnnualRelabun=rel_abun)
+  # 
+  # annual_relabun_2020 <- fxn_npp_rel %>%
+  #   filter(Year %in% 2021:2023 & fxn_type=="AnnualGrass_gm2" & Drought > 0) %>%
+  #   dplyr::select(Site, Year, Plot, rel_abun) %>%
+  #   rename(AnnualRelabun=rel_abun)
+  # 
+  # annual_relabun_mean <- fxn_npp_rel %>%
+  #   filter(Year %in% 2021:2023 & fxn_type=="AnnualGrass_gm2" & Drought > 0) %>%
+  #   dplyr::select(Site, Year, Plot, rel_abun) %>%
+  #   group_by(Site, Plot) %>%
+  #   summarize(AnnualRelabunMean=mean(rel_abun, na.rm=T))
 
   }
   
@@ -594,9 +627,8 @@ full_df_responses <- anpp_drt %>%
   full_join(bnpp_drt, by=c("Site","Plot","Drought","Grazing_num")) %>%
   full_join(anpp_recov, by=c("Site","Plot")) %>%
   full_join(smoistRR_april, by=c("Year","Site","Plot")) %>%
-  full_join(filter(fxn_dist,Year%in%2021:2023), by=c("Year","Site","Plot")) %>%
-  full_join(annual_relabun_noCtrl, by=c("Year","Site","Plot")) %>%
-  full_join(annual_relabun_mean, by=c("Site","Plot")) %>%
+  full_join(Annual_diff, by=c("Year","Site","Plot")) %>%
+  full_join(C3P_diff, by=c("Year", "Site","Plot")) %>%
   full_join(ppt_rainyear, by=c("Year","Site"))
 
 full_df_responses$Site <- factor(full_df_responses$Site)
@@ -616,19 +648,67 @@ full_df_responses$Plot <- factor(paste(full_df_responses$Site, full_df_responses
   ggpairs(full_df_responses  %>% filter(Year==2023) %>% dplyr::select(anppRR_recovery, ANPPdrtRR, BNPPdrtRR, fxn_dist, lnrr_smoist, AnnualRelabun))
   ggpairs(full_df_responses  %>% dplyr::select(anppRR_recovery, ANPPdrtRR, BNPPdrtRR, lnrr_smoist, AnnualRelabunMean, rain_year_ppt))
 
-  ##
-  ## Model structure
-  
-  drt_model <- '
-  anppRR_recovery ~ lnrr_smoist + ANPPdrtRR + BNPPdrtRR + AnnualRelabunMean + rain_year_ppt
-  lnrr_smoist ~ Drought
-  ANPPdrtRR ~ Drought
-  BNPPdrtRR ~ Drought
-  AnnualRelabunMean ~ Drought
-  rain_year_ppt ~ Drought
- '
-}
 
+  ## Full model with all 3 years and both sites
+  ##
+  data_4_rr <- full_df_responses %>%
+    mutate(PlotID   = paste(Site, Plot, sep = "_"),   # plot numbers repeat across sites
+           SiteYear = paste(Site, Year, sep = "_")) %>%
+    as.data.frame() %>%
+    drop_na()
+  data_4_rr$site_bin <- as.numeric(data_4_rr$Site == "FK")  # binary works more smoothly than a factor in psem
+  data_4_rr$yrs_since <- data_4_rr$Year - 2020 ## when I include this in the model it doesn't well explain the recovery and I lose power so I didn't end up including this
+  
+  sem_rr_all_yrs <- psem(
+    lmer(anppRR_recovery ~ Drought + Grazing_num + lnrr_smoist + ANPPdrtRR + BNPPdrtRR + C3P_diff + Annual_diff +
+           rain_year_ppt + site_bin + (1 | PlotID) + (1 | SiteYear), data = data_4_rr),
+    lmer(lnrr_smoist ~ Drought + Grazing_num + rain_year_ppt + site_bin +
+           (1 | PlotID) + (1 | SiteYear), data = data_4_rr),
+    lmer(C3P_diff ~ Drought + Grazing_num + ANPPdrtRR + rain_year_ppt + site_bin +
+           (1 | PlotID) + (1 | SiteYear), data = data_4_rr),
+    lmer(Annual_diff ~ Drought + Grazing_num + rain_year_ppt + site_bin +
+           (1 | PlotID) + (1 | SiteYear), data = data_4_rr),
+#    C3P_diff %~~% lnrr_smoist,
+    C3P_diff %~~% Annual_diff,
+    data = data_4_rr
+  )
+  summary(sem_rr_all_yrs, standardized = TRUE)
+  
+  ### Splitting by year and site
+  ###
+
+  # Fort Keogh
+  drt_grz_sem_rr_2021_fk <- psem(
+    lm(anppRR_recovery ~ Drought + Grazing_num + lnrr_smoist + ANPPdrtRR + BNPPdrtRR + C3P_diff + Annual_diff, data = filter(data_4_rr, Site=="FK" & Year==2021)),
+    lm(lnrr_smoist ~ Drought + Grazing_num, data = filter(data_4_rr, Site=="FK" & Year==2021)),
+    lm(ANPPdrtRR ~ Drought + Grazing_num, data = filter(data_4_rr, Site=="FK" & Year==2021)),
+    lm(BNPPdrtRR ~ Drought + Grazing_num, data = filter(data_4_rr, Site=="FK" & Year==2021)),
+    lm(C3P_diff ~ Drought + Grazing_num , data = filter(data_4_rr, Site=="FK" & Year==2021)),
+    lm(Annual_diff ~ Drought + Grazing_num + ANPPdrtRR, data = filter(data_4_rr, Site=="FK" & Year==2021)),
+    #    ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+    ANPPdrtRR %~~% lnrr_smoist,
+#    C3P_diff %~~% Annual_diff,
+    data = filter(data_4_rr, Site=="FK" & Year==2021)
+  )
+  summary(drt_grz_sem_rr_2021_fk, standardized = TRUE)
+
+  drt_grz_sem_rr_2022_fk <- psem(
+    lm(anppRR_recovery ~ Drought + Grazing_num + lnrr_smoist + ANPPdrtRR + BNPPdrtRR + C3P_diff + Annual_diff, data = filter(data_4_rr, Site=="FK" & Year==2022)),
+    lm(lnrr_smoist ~ Drought + Grazing_num, data = filter(data_4_rr, Site=="FK" & Year==2022)),
+    lm(ANPPdrtRR ~ Drought + Grazing_num, data = filter(data_4_rr, Site=="FK" & Year==2022)),
+    lm(BNPPdrtRR ~ Drought + Grazing_num, data = filter(data_4_rr, Site=="FK" & Year==2022)),
+    lm(C3P_diff ~ Drought + Grazing_num +ANPPdrtRR, data = filter(data_4_rr, Site=="FK" & Year==2022)),
+    lm(Annual_diff ~ Drought + Grazing_num+ANPPdrtRR, data = filter(data_4_rr, Site=="FK" & Year==2022)),
+    #    ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+#    ANPPdrtRR %~~% lnrr_smoist,
+    C3P_diff %~~% Annual_diff,
+    data = filter(data_4_rr, Site=="FK" & Year==2022)
+  )
+  summary(drt_grz_sem_rr_2022_fk, standardized = TRUE)
+  
+  
+  
+  
 drt_model_rep <- psem(
   lme(anppRR_recovery ~ Drought + lnrr_smoist + ANPPdrtRR + BNPPdrtRR + AnnualRelabunMean + rain_year_ppt,
       random = ~ 1 | Site/Plot, 
@@ -839,4 +919,180 @@ drt_model_2023_fit <- psem(
   data=filter(full_df_responses, Year==2023)) # Best fit of data to model
 summary(drt_model_2023_fit, standardized=TRUE)
 
+}
+
+
+
+
+
+### OLD CODE PUTTING TOGETHER RR DATA FRAME
+
+
+npp_controls <- npp_master %>%
+  filter(Drought==0) %>%
+  group_by(Site, Year, Block, Paddock, npp_type) %>%
+  summarize(ctrl_npp=mean(npp_gm2, na.rm=T)
+  )
+
+npp_rr <- npp_master %>%
+  filter(Drought != 0) %>%
+  full_join(npp_controls, by=c("Year","Site","Block","Paddock", "npp_type")) %>%
+  mutate(lnrr_npp=log((npp_gm2+0.01)/(ctrl_npp+0.01)), pchange_npp=((npp_gm2+0.01)-(ctrl_npp+0.01))/(ctrl_npp+0.01)) %>%
+  dplyr::select(Year:npp_type, ctrl_npp, lnrr_npp, pchange_npp)
+
+anpp_drt <- npp_rr %>%
+  filter(Year==2020 & npp_type=="ANPP") %>%
+  mutate(Grazing_num=case_when(Grazing=="MLLMM" ~ 1,
+                               Grazing=="MMMMM" ~ 2,
+                               Grazing=="HHMMM" ~ 3)) %>%
+  dplyr::select(Site, Plot, Drought, Grazing_num, lnrr_npp) %>%
+  rename(ANPPdrtRR=lnrr_npp)
+
+bnpp_drt <- npp_rr %>%
+  filter(Year==2020 & npp_type=="BNPP") %>%
+  mutate(Grazing_num=case_when(Grazing=="MLLMM" ~ 1,
+                               Grazing=="MMMMM" ~ 2,
+                               Grazing=="HHMMM" ~ 3)) %>%
+  dplyr::select(Site, Plot, Drought, Grazing_num, lnrr_npp) %>%
+  rename(BNPPdrtRR=lnrr_npp)
+
+anpp_reLcov <- npp_rr %>%
+  filter(Year %in% 2021:2023 & npp_type=="ANPP") %>%
+  dplyr::select(Year, Site, Plot, lnrr_npp) %>%
+  rename(anppRR_recovery=lnrr_npp)
+
+}
+
+###
+### Soil moisture
+###
+{
+  smoist_april <- smoist_master %>%
+    filter(Year %in% 2021:2023) %>%
+    group_by(Year, Site, Block, Paddock, Plot, Drought) %>%
+    summarize(smoist=mean(Soil.Moisture, na.rm=T)) %>%
+    ungroup()
+  
+  smoist_controls <- smoist_april %>%
+    filter(Drought==0) %>%
+    group_by(Site, Year, Block, Paddock) %>%
+    summarize(ctrl_smoist=mean(smoist, na.rm=T)
+    )
+  
+  smoistRR_april <- smoist_april %>%
+    filter(Drought != 0) %>%
+    full_join(smoist_controls, by=c("Year","Site","Block","Paddock")) %>%
+    mutate(lnrr_smoist=log((smoist)/(ctrl_smoist))) %>%
+    dplyr::select(Year,Site, Plot, lnrr_smoist)
+  
+}
+
+###
+### Precipitation  
+###
+{
+  ## I am only looking at ambient precip during the recovery years. There are slight differences due to the window we used for rain year ppt
+  ## So we might try to do this by treatment instead in the future... but I think we should start with just ambient precip for now
+  ppt_rainyear <- read.csv("C:\\Users\\k_wilcox\\OneDrive - UNCG\\Current projects\\GMDR\\data\\precipitation\\rain year precipitation by treatment_both sites.csv") %>%
+    rename(Site=site, Plot=plot, Year=rain_year) %>%
+    filter(Year %in% 2021:2023, rainfall_reduction==0) %>%
+    dplyr::select(Year, Site, rain_year_ppt) %>%
+    unique(.)
+  
+  # ppt_trt_both_sites <- read.csv("C:\\Users\\k_wilcox\\OneDrive - UNCG\\Current projects\\GMDR\\data\\precipitation\\daily ppt cleaned both sites 2026-05-12.csv") %>%
+  #   rename(Site=site, Year=year, rainfall_reduction=Drought) %>%
+  #   mutate(Rain_year=ifelse(month >= 8, Year+1, Year)) %>% ## Rain year is August 1 - July 31
+  #   mutate(three_mo_flag = ifelse(month %in% 5:7,1,0),
+  #          six_mo_flag = ifelse(month %in% 2:7,1,0),
+  #          nine_mo_flag = ifelse(month %in% c(11:12,1:7),1,0))
+}
+
+
+
+
+###
+### Comm change (Euclidean distance of plot to control)
+###
+{
+  fxn_npp_rel <- fxn_npp_master %>%
+    group_by(Year, Site, Block, Paddock, Drought, Plot) %>%
+    mutate(rel_abun = ANPP_gm2/sum(ANPP_gm2)) %>%
+    ungroup()
+  
+  fxn_npp_wide <- fxn_npp_rel %>%
+    dplyr::select(-slope_simple, -Grazing, -ANPP_gm2) %>%
+    pivot_wider(names_from="fxn_type", values_from="rel_abun")
+  
+  env_df <- fxn_npp_wide %>% dplyr::select(Year:Plot)
+  fxn_df <- fxn_npp_wide %>% dplyr::select(C4P_gm2:Forb_gm2)
+  
+  pc_fxn <- prcomp(fxn_df, scale.=T)
+  
+  fxn_scores <- bind_cols(env_df, as.data.frame(pc_fxn$x))
+  
+  
+  fxn_controls <- fxn_scores %>%
+    filter(Drought == 0) %>%
+    select(Year, Site, Block, Paddock, PC1, PC2) %>%
+    rename(control_PC1 = PC1,
+           control_PC2 = PC2) %>%
+    group_by(Year, Site, Block, Paddock) %>%
+    summarize(control_PC1=mean(control_PC1),
+              control_PC2=mean(control_PC2)) %>%
+    ungroup()
+  
+  fxn_dist <- fxn_scores %>%
+    filter(Drought != 0) %>%
+    select(Year, Site, Block, Paddock, Plot, Drought, PC1, PC2) %>%
+    full_join(fxn_controls, by=c("Year","Site","Block","Paddock")) %>%
+    mutate(dist_to_control = sqrt((PC1 - control_PC1)^2 + (PC2 - control_PC2)^2)) %>%
+    rename(fxn_dist=dist_to_control) %>%
+    select(Year, Site, Plot, fxn_dist)
+  
+}
+
+###
+### Annual relative abundance 
+###
+{
+  fxn_npp_rel <- fxn_npp_master %>%
+    group_by(Year, Site, Block, Paddock, Drought, Plot) %>%
+    mutate(rel_abun = ANPP_gm2/sum(ANPP_gm2)) %>%
+    ungroup()
+  
+  annual_relabun_noCtrl <- fxn_npp_rel %>%
+    filter(Year %in% 2021:2023 & fxn_type=="AnnualGrass_gm2" & Drought > 0) %>%
+    dplyr::select(Site, Year, Plot, rel_abun) %>%
+    rename(AnnualRelabun=rel_abun)
+  
+  annual_relabun_2020 <- fxn_npp_rel %>%
+    filter(Year %in% 2021:2023 & fxn_type=="AnnualGrass_gm2" & Drought > 0) %>%
+    dplyr::select(Site, Year, Plot, rel_abun) %>%
+    rename(AnnualRelabun=rel_abun)
+  
+  annual_relabun_mean <- fxn_npp_rel %>%
+    filter(Year %in% 2021:2023 & fxn_type=="AnnualGrass_gm2" & Drought > 0) %>%
+    dplyr::select(Site, Year, Plot, rel_abun) %>%
+    group_by(Site, Plot) %>%
+    summarize(AnnualRelabunMean=mean(rel_abun, na.rm=T))
+  
+}
+
+
+###
+### Put together full data frame for running path analysis
+###
+{
+  full_df_responses <- anpp_drt %>%
+    full_join(bnpp_drt, by=c("Site","Plot","Drought","Grazing_num")) %>%
+    full_join(anpp_recov, by=c("Site","Plot")) %>%
+    full_join(smoistRR_april, by=c("Year","Site","Plot")) %>%
+    full_join(filter(fxn_dist,Year%in%2021:2023), by=c("Year","Site","Plot")) %>%
+    full_join(annual_relabun_noCtrl, by=c("Year","Site","Plot")) %>%
+    full_join(annual_relabun_mean, by=c("Site","Plot")) %>%
+    full_join(ppt_rainyear, by=c("Year","Site"))
+  
+  full_df_responses$Site <- factor(full_df_responses$Site)
+  full_df_responses$Plot <- factor(paste(full_df_responses$Site, full_df_responses$Plot, sep="_"))
+  
 }
