@@ -9,6 +9,7 @@ library(tidyverse)
 library(piecewiseSEM)
 library(GGally)
 library(nlme)
+library(lme4)
 rm(list=ls())
 setwd("C:\\Users\\K_WILCOX\\OneDrive - UNCG\\Current projects\\GMDR\\npp_manuscript\\data_sets\\")
 
@@ -82,8 +83,27 @@ fxn_npp_master <- read.csv("C:\\Users\\K_WILCOX\\OneDrive - UNCG\\Current projec
       dplyr::select(Site, Plot, rel_abun, ANPP_gm2) %>%
       rename(C3PRelabun2020=rel_abun,
              C3PBiomass2020=ANPP_gm2)
+    C3P_relabunCuYr <- fxn_npp_rel %>%
+      filter(Year %in% 2021:2023 & fxn_type=="C3P_gm2") %>%
+      dplyr::select(Site, Year, Plot, rel_abun, ANPP_gm2) %>%
+      rename(C3PRelabunCuYr=rel_abun,
+             C3PBiomassCuYr=ANPP_gm2)
+  }
+  ###
+  ### Precipitation by site and year  
+  ###
+  {
+    ppt_rainyear <- read.csv("C:\\Users\\k_wilcox\\OneDrive - UNCG\\Current projects\\GMDR\\data\\precipitation\\rain year precipitation by treatment_both sites.csv") %>%
+      rename(Site=site, Plot=plot, Year=rain_year, Drought=rainfall_reduction) %>%
+      filter(Year %in% 2021:2023 & Drought==0) %>%
+      dplyr::select(Year, Site, rain_year_ppt) %>%
+      unique(.)
     
-
+    ppt_2rainyear <- read.csv("C:\\Users\\k_wilcox\\OneDrive - UNCG\\Current projects\\GMDR\\data\\precipitation\\rain year precipitation over two years by treatment_both sites.csv") %>%
+      rename(Site=site, Plot=plot, Year=rain_year, Drought=rainfall_reduction) %>%
+      filter(Year %in% 2021:2023 & Drought==0) %>%
+      dplyr::select(Year, Site, rain_year_ppt, ppt_prev1) %>%
+      unique(.)
     
   }
   
@@ -98,8 +118,9 @@ fxn_npp_master <- read.csv("C:\\Users\\K_WILCOX\\OneDrive - UNCG\\Current projec
       full_join(smoist_april, by=c("Year","Site","Plot")) %>%
       full_join(annual_relabun, by=c("Year","Site","Plot")) %>%
       full_join(annual_relabun2022, by=c("Site","Plot")) %>%
-      full_join(C3P_relabun2020, by=c("Site","Plot"))
-      
+      full_join(C3P_relabun2020, by=c("Site","Plot")) %>%
+      full_join(C3P_relabunCuYr, by=c("Year","Site","Plot")) %>%
+      full_join(ppt_2rainyear, by=c("Year", "Site"))
   }
   
   ###
@@ -109,52 +130,299 @@ fxn_npp_master <- read.csv("C:\\Users\\K_WILCOX\\OneDrive - UNCG\\Current projec
     ##
     ## Check for colinearities across variables without arrows
     ggpairs(rawData_df %>% 
-              filter(Year==2022) %>% 
+              filter(Year==2023) %>% 
               filter(ANPPdrt<400) %>%
-              dplyr::select(ANPPrec, ANPPdrt, BNPPdrt, AnnualRelabun, smoist))
+              dplyr::select(ANPPrec, ANPPdrt, BNPPdrt, C3PRelabunCuYr, smoist))
     
-    ##
-    ## Model structure
+  ###
+    ### SITES COMBINED
+    ###
+    {
+  ### Running model for all recovery years to test the influence of rain year ppt and time since drought on recovery
+    data_all_recov <- rawData_df %>%
+      mutate(PlotID   = paste(Site, Plot, sep = "_"),   # plot numbers repeat across sites
+             SiteYear = paste(Site, Year, sep = "_")) %>%
+      as.data.frame() %>%
+      drop_na()
+    data_all_recov$site_bin <- as.numeric(data_all_recov$Site == "FK")  # binary works more smoothly than a factor in psem
+    data_all_recov$yrs_since <- data_all_recov$Year - 2020 ## when I include this in the model it doesn't well explain the recovery and I lose power so I didn't end up including this
     
-    drt_model <- '
-  anppRR_recovery ~ lnrr_smoist + ANPPdrtRR + BNPPdrtRR + fxn_dist
-  lnrr_smoist ~ Drought
-  ANPPdrtRR ~ Drought
-  BNPPdrtRR ~ Drought
-  fxn_dist ~ Drought
- '
-  }
+    sem_all_yrs <- psem(
+      lmer(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun +
+             rain_year_ppt + ppt_prev1 + site_bin + (1 | PlotID) + (1 | SiteYear), data = data_all_recov),
+      lmer(smoist ~ Drought + Grazing_num + rain_year_ppt + ppt_prev1 + site_bin +
+             (1 | PlotID) + (1 | SiteYear), data = data_all_recov),
+      lmer(C3PRelabunCuYr ~ Drought + Grazing_num + ANPPdrt + rain_year_ppt + ppt_prev1 + site_bin +
+             (1 | PlotID) + (1 | SiteYear), data = data_all_recov),
+      lmer(AnnualRelabun ~ Drought + Grazing_num + ANPPdrt + rain_year_ppt + ppt_prev1 + site_bin +
+             (1 | PlotID) + (1 | SiteYear), data = data_all_recov),
+      C3PRelabunCuYr %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = data_all_recov
+    )
+    summary(sem_all_yrs, standardized = TRUE)
+    
+    ## Splitting models by year
+    ##    
+    
+    ## Drought alone    
+    data_2021 <- filter(rawData_df, Year==2021) %>% drop_na()
+    data_2022 <- filter(rawData_df, Year==2022) %>% drop_na()
+    data_2023 <- filter(rawData_df, Year==2023) %>% drop_na()
+    
+    data_2021$site_bin <- as.numeric(data_2021$Site == "FK")  # binary works more smoothly than a factor in psem
+    data_2022$site_bin <- as.numeric(data_2022$Site == "FK")
+    data_2023$site_bin <- as.numeric(data_2023$Site == "FK")
+    
+    drt_sem_raw_2021 <- psem(
+      lm(ANPPrec ~ Drought + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun + site_bin, data = data_2021),
+      lm(smoist ~ Drought + site_bin, data = data_2021),
+      lm(ANPPdrt ~ Drought + site_bin, data = data_2021),
+      lm(BNPPdrt ~ Drought + site_bin, data = data_2021),
+      lm(C3PRelabunCuYr ~ Drought + ANPPdrt + site_bin, data = data_2021),
+      lm(AnnualRelabun ~ Drought + ANPPdrt + site_bin, data = data_2021),
+      ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+      C3PRelabunCuYr %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = data_2021
+    )
+    summary(drt_sem_raw_2021, standardized = TRUE)
+    
+    drt_sem_raw_2022 <- psem(
+      lm(ANPPrec ~ Drought + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + site_bin, data = data_2022),
+      lm(smoist ~ Drought + site_bin, data = data_2022),
+      lm(ANPPdrt ~ Drought + site_bin, data = data_2022),
+      lm(BNPPdrt ~ Drought + site_bin, data = data_2022),
+      lm(C3PRelabunCuYr ~ Drought + ANPPdrt + site_bin, data = data_2022),
+    #  ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+    #  C3PRelabunCuYr %~~% smoist,
+      data = data_2022
+    )
+    summary(drt_sem_raw_2022, standardized = TRUE)
+    
+    drt_sem_raw_2023 <- psem(
+      lm(ANPPrec ~ Drought + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + site_bin, data = data_2023),
+      lm(smoist ~ Drought + site_bin, data = data_2023),
+      lm(ANPPdrt ~ Drought + site_bin, data = data_2023),
+      lm(BNPPdrt ~ Drought + site_bin, data = data_2023),
+      lm(C3PRelabunCuYr ~ Drought + ANPPdrt + site_bin, data = data_2023),
+      # ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+       C3PRelabunCuYr %~~% smoist,
+      data = data_2023
+    )
+    summary(drt_sem_raw_2023, standardized = TRUE)
+    
+    ## Drought and Grazing  
+    
+    drt_grz_sem_raw_2021 <- psem(
+      lm(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun + site_bin, data = data_2021),
+      lm(smoist ~ Drought + Grazing_num + site_bin, data = data_2021),
+      lm(ANPPdrt ~ Drought + Grazing_num + site_bin, data = data_2021),
+      lm(BNPPdrt ~ Drought + Grazing_num + site_bin, data = data_2021),
+      lm(C3PRelabunCuYr ~ Drought + Grazing_num + site_bin, data = data_2021),
+      lm(AnnualRelabun ~ Drought + Grazing_num + ANPPdrt + site_bin, data = data_2021),
+  #    ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+      C3PRelabunCuYr %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = data_2021
+    )
+    summary(drt_grz_sem_raw_2021, standardized = TRUE)
+    
+    drt_grz_sem_raw_2022 <- psem(
+      lm(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun + site_bin, data = data_2022),
+      lm(smoist ~ Drought + Grazing_num + site_bin, data = data_2022),
+      lm(ANPPdrt ~ Drought + Grazing_num + site_bin, data = data_2022),
+      lm(BNPPdrt ~ Drought + Grazing_num + site_bin, data = data_2022),
+      lm(C3PRelabunCuYr ~ Drought + Grazing_num + site_bin, data = data_2022),
+      lm(AnnualRelabun ~ Drought + Grazing_num + site_bin, data = data_2022),
+#      ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+ #     C3PRelabunCuYr %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = data_2022
+    )
+    summary(drt_grz_sem_raw_2022, standardized = TRUE)
+    
+    drt_grz_sem_raw_2023 <- psem(
+      lm(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun + site_bin, data = data_2023),
+      lm(smoist ~ Drought + Grazing_num + site_bin, data = data_2023),
+      lm(ANPPdrt ~ Drought + Grazing_num + site_bin, data = data_2023),
+      lm(BNPPdrt ~ Drought + Grazing_num + site_bin, data = data_2023),
+      lm(C3PRelabunCuYr ~ Drought + Grazing_num + site_bin, data = data_2023),
+      lm(AnnualRelabun ~ Drought + Grazing_num + site_bin, data = data_2023),
+#      ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+      C3PRelabunCuYr %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = data_2023
+    )
+    summary(drt_grz_sem_raw_2023, standardized = TRUE)
+    
+    }
+    
+  ###
+  ### SITES SEPARATED
+  ###
+  {
+    ### All years together -- I actually don't think I can split these by site and test whether precip and pYr precip have effects.. 
+    
+    sem_all_yrs_FK <- psem(
+      lmer(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun +
+             rain_year_ppt + ppt_prev1 + (1 | PlotID) + (1 | SiteYear), data = filter(data_all_recov, Site=="FK")),
+      lmer(smoist ~ Drought + Grazing_num + rain_year_ppt + ppt_prev1 +
+             (1 | PlotID) + (1 | SiteYear), filter(data_all_recov, Site=="FK")),
+      lmer(C3PRelabunCuYr ~ Drought + Grazing_num + ANPPdrt + rain_year_ppt + ppt_prev1 +
+             (1 | PlotID) + (1 | SiteYear), filter(data_all_recov, Site=="FK")),
+      lmer(AnnualRelabun ~ Drought + Grazing_num + ANPPdrt + rain_year_ppt + ppt_prev1 +
+             (1 | PlotID) + (1 | SiteYear), filter(data_all_recov, Site=="FK")),
+#      C3PRelabunCuYr %~~% smoist,
+#      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = data_all_recov
+    )
+    summary(sem_all_yrs, standardized = TRUE)
+
+    ### Separated by year (and site)
+    ### Fort Keogh
+    drt_grz_sem_raw_2021_fk <- psem(
+      lm(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun, data = filter(data_2021, Site=="FK")),
+      lm(smoist ~ Drought + Grazing_num, data = filter(data_2021, Site=="FK")),
+      lm(ANPPdrt ~ Drought + Grazing_num, data = filter(data_2021, Site=="FK")),
+      lm(BNPPdrt ~ Drought + Grazing_num, data = filter(data_2021, Site=="FK")),
+      lm(C3PRelabunCuYr ~ Drought + Grazing_num + ANPPdrt, data = filter(data_2021, Site=="FK")),
+      lm(AnnualRelabun ~ Drought + Grazing_num + ANPPdrt, data = filter(data_2021, Site=="FK")),
+      #    ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+      BNPPdrt %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = filter(data_2021, Site=="FK")
+    )
+    summary(drt_grz_sem_raw_2021_fk, standardized = TRUE)
+    
+    drt_grz_sem_raw_2022_fk <- psem(
+      lm(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun, data = filter(data_2022, Site=="FK")),
+      lm(smoist ~ Drought + Grazing_num, data = filter(data_2022, Site=="FK")),
+      lm(ANPPdrt ~ Drought + Grazing_num, data = filter(data_2022, Site=="FK")),
+      lm(BNPPdrt ~ Drought + Grazing_num, data = filter(data_2022, Site=="FK")),
+      lm(C3PRelabunCuYr ~ Drought + Grazing_num + ANPPdrt, data = filter(data_2022, Site=="FK")),
+      lm(AnnualRelabun ~ Drought + Grazing_num + ANPPdrt, data = filter(data_2022, Site=="FK")),
+      #    ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+      AnnualRelabun %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = filter(data_2022, Site=="FK")
+    )
+    summary(drt_grz_sem_raw_2022_fk, standardized = TRUE)
+    
+    drt_grz_sem_raw_2023_fk <- psem(
+      lm(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun, data = filter(data_2023, Site=="FK")),
+      lm(smoist ~ Drought + Grazing_num, data = filter(data_2023, Site=="FK")),
+      lm(ANPPdrt ~ Drought + Grazing_num, data = filter(data_2023, Site=="FK")),
+      lm(BNPPdrt ~ Drought + Grazing_num, data = filter(data_2023, Site=="FK")),
+      lm(C3PRelabunCuYr ~ Drought + Grazing_num, data = filter(data_2023, Site=="FK")),
+      lm(AnnualRelabun ~ Drought + Grazing_num, data = filter(data_2023, Site=="FK")),
+      #    ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+#      AnnualRelabun %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = filter(data_2023, Site=="FK")
+    )
+    summary(drt_grz_sem_raw_2023_fk, standardized = TRUE)
+    
+    
+    ### Thunder Basin
+    drt_grz_sem_raw_2021_tb <- psem(
+      lm(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun, data = filter(data_2021, Site=="TB")),
+      lm(smoist ~ Drought + Grazing_num + ANPPdrt, data = filter(data_2021, Site=="TB")),
+      lm(ANPPdrt ~ Drought + Grazing_num, data = filter(data_2021, Site=="TB")),
+      lm(BNPPdrt ~ Drought + Grazing_num, data = filter(data_2021, Site=="TB")),
+      lm(C3PRelabunCuYr ~ Drought + Grazing_num, data = filter(data_2021, Site=="TB")),
+      lm(AnnualRelabun ~ Drought + Grazing_num + ANPPdrt, data = filter(data_2021, Site=="TB")),
+      #    ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+      C3PRelabunCuYr %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = filter(data_2021, Site=="TB")
+    )
+    summary(drt_grz_sem_raw_2021_tb, standardized = TRUE)
+    
+    drt_grz_sem_raw_2022_tb <- psem(
+      lm(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun, data = filter(data_2022, Site=="TB")),
+      lm(smoist ~ Drought + Grazing_num + ANPPdrt, data = filter(data_2022, Site=="TB")),
+      lm(ANPPdrt ~ Drought + Grazing_num, data = filter(data_2022, Site=="TB")),
+      lm(BNPPdrt ~ Drought + Grazing_num, data = filter(data_2022, Site=="TB")),
+      lm(C3PRelabunCuYr ~ Drought + Grazing_num, data = filter(data_2022, Site=="TB")),
+      lm(AnnualRelabun ~ Drought + Grazing_num + ANPPdrt, data = filter(data_2022, Site=="TB")),
+      #    ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+      #C3PRelabunCuYr %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = filter(data_2022, Site=="TB")
+    )
+    summary(drt_grz_sem_raw_2022_tb, standardized = TRUE)
+
+    drt_grz_sem_raw_2023_tb <- psem(
+      lm(ANPPrec ~ Drought + Grazing_num + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr + AnnualRelabun, data = filter(data_2023, Site=="TB")),
+      lm(smoist ~ Drought + Grazing_num + ANPPdrt, data = filter(data_2023, Site=="TB")),
+      lm(ANPPdrt ~ Drought + Grazing_num, data = filter(data_2023, Site=="TB")),
+      lm(BNPPdrt ~ Drought + Grazing_num, data = filter(data_2023, Site=="TB")),
+      lm(C3PRelabunCuYr ~ Drought + Grazing_num, data = filter(data_2023, Site=="TB")),
+      lm(AnnualRelabun ~ Drought + Grazing_num + ANPPdrt, data = filter(data_2023, Site=="TB")),
+      #    ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+      C3PRelabunCuYr %~~% smoist,
+      C3PRelabunCuYr %~~% AnnualRelabun,
+      data = filter(data_2023, Site=="TB")
+    )
+    summary(drt_grz_sem_raw_2023_tb, standardized = TRUE)
+    
+  } ### End sites separated models
   
-  ### some odd stuff with the path analysis -- specifically strong but variable positive relationship between annual grasses and anpp during recovery.. perhaps this is because in a certain year where drought legacies are present, annual grasses are not fully compensating... ok, what if we tried perennial rel abun
-  data4sem <- filter(rawData_df, Site=="FK" & Year==2021) %>% drop_na()
-  data4sem_bothSites <- filter(rawData_df, Year==2023) %>% drop_na()
-  # just FK
-  drt_model_fk_2021_fit <- psem(
-    lm(ANPPrec ~ smoist + ANPPdrt + BNPPdrt + AnnualBiomass2022 + Drought, data= data4sem),
-    lm(smoist ~ Drought + ANPPdrt, data= data4sem),
-    lm(ANPPdrt ~ Drought, data= data4sem),
-    lm(BNPPdrt ~ Drought, data= data4sem),
-    lm(AnnualBiomass2022 ~ Drought + ANPPdrt, data= data4sem),
-    data= data4sem) # Best fit of data to model
-  summary(drt_model_fk_2021_fit, standardized=TRUE)
-  # Both sites
-  drt_model_bothSites_2023_fit <- psem(
-    lm(ANPPrec ~ smoist + ANPPdrt + BNPPdrt + AnnualBiomass2022 + Drought, data= data4sem_bothSites),
-    lm(smoist ~ Drought + ANPPdrt, data= data4sem_bothSites),
-    lm(ANPPdrt ~ Drought, data= data4sem_bothSites),
-    lm(BNPPdrt ~ Drought, data= data4sem_bothSites),
-    lm(AnnualBiomass2022 ~ Drought + ANPPdrt, data= data4sem_bothSites),
-    data= data4sem_bothSites) # Best fit of data to model
-  summary(drt_model_bothSites_2023_fit, standardized=TRUE)
   
   
-  ggplot(rawData_df, aes(x=AnnualBiomass2022, y=ANPPrec, col=as.factor(Drought))) +
-    geom_point(size=2) + facet_grid(Site~Year)
-  ggplot(rawData_df, aes(x=C3PBiomass2020, y=ANPPrec, col=as.factor(Drought))) +
-    geom_point(size=2) + facet_grid(Site~Year)
-  ggplot(rawData_df, aes(x=C3PRelabun2020, y=ANPPrec, col=as.factor(Drought))) +
-    geom_point(size=2) + facet_grid(Site~Year)
+    
+  } ### END SEM MODELS
   
+  
+    
+    drt_model_bothSites_2021_fit <- psem(
+      lm(ANPPrec ~ Drought + smoist + ANPPdrt + BNPPdrt + C3PRelabunCuYr, data= data_2021),
+      lm(smoist ~ Drought + ANPPdrt + BNPPdrt, data=data_2021),
+      lm(ANPPdrt ~ Drought, data=data_2021),
+      lm(BNPPdrt ~ Drought, data=data_2021),
+      lm(C3PRelabunCuYr ~ Drought + ANPPdrt, data=data_2021),
+      
+      ANPPdrt %~~% BNPPdrt,
+      C3PRelabunCuYr %~~% smoist,
+      C3PRelabunCuYr %~~% ANPPdrt,
+      C3PRelabunCuYr %~~% BNPPdrt,
+      
+      
+      data= data_2021)
+    summary(drt_model_bothSites_2021_fit, standardized=TRUE)
+    data_2021
+      colnames(data_2021)
+        ### some odd stuff with the path analysis -- specifically strong but variable positive relationship between annual grasses and anpp during recovery.. perhaps this is because in a certain year where drought legacies are present, annual grasses are not fully compensating... ok, what if we tried perennial rel abun
+      data4sem <- filter(rawData_df, Site=="FK" & Year==2021) %>% drop_na()
+      data4sem_bothSites <- filter(rawData_df, Year==2023) %>% drop_na()
+      # just FK
+      drt_model_fk_2021_fit <- psem(
+        lm(ANPPrec ~ smoist + ANPPdrt + BNPPdrt + AnnualBiomass2022 + Drought, data= data4sem),
+        lm(smoist ~ Drought + ANPPdrt, data= data4sem),
+        lm(ANPPdrt ~ Drought, data= data4sem),
+        lm(BNPPdrt ~ Drought, data= data4sem),
+        lm(AnnualBiomass2022 ~ Drought + ANPPdrt, data= data4sem),
+        data= data4sem) # Best fit of data to model
+      summary(drt_model_fk_2021_fit, standardized=TRUE)
+      # Both sites
+      drt_model_bothSites_2023_fit <- psem(
+        lm(ANPPrec ~ smoist + ANPPdrt + BNPPdrt + AnnualBiomass2022 + Drought, data= data4sem_bothSites),
+        lm(smoist ~ Drought + ANPPdrt, data= data4sem_bothSites),
+        lm(ANPPdrt ~ Drought, data= data4sem_bothSites),
+        lm(BNPPdrt ~ Drought, data= data4sem_bothSites),
+        lm(AnnualBiomass2022 ~ Drought + ANPPdrt, data= data4sem_bothSites),
+        data= data4sem_bothSites) # Best fit of data to model
+      summary(drt_model_bothSites_2023_fit, standardized=TRUE)
+      
+      
+      ggplot(rawData_df, aes(x=AnnualBiomass2022, y=ANPPrec, col=as.factor(Drought))) +
+        geom_point(size=2) + facet_grid(Site~Year)
+      ggplot(rawData_df, aes(x=C3PBiomass2020, y=ANPPrec, col=as.factor(Drought))) +
+        geom_point(size=2) + facet_grid(Site~Year)
+      ggplot(rawData_df, aes(x=C3PRelabun2020, y=ANPPrec, col=as.factor(Drought))) +
+        geom_point(size=2) + facet_grid(Site~Year)
+      
 }
 
 
