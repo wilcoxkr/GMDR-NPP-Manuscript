@@ -2,7 +2,7 @@
 ### Path analysis 
 ###
 ### Author: Kevin Wilcox (k_wilcox@uncg.edu)
-### Date created: May 14, 2026 -- last updated: Nov 9, 2026
+### Date created: May 14, 2026 -- last updated: Dec 17, 2026
 
 ### Set up workspace
 library(tidyverse)
@@ -466,7 +466,7 @@ bnpp_drt <- npp_rr %>%
   dplyr::select(Site, Plot, Drought, Grazing_num, lnrr_npp) %>%
   rename(BNPPdrtRR=lnrr_npp)
 
-anpp_reLcov <- npp_rr %>%
+anpp_relcov <- npp_rr %>%
   filter(Year %in% 2021:2023 & npp_type=="ANPP") %>%
   dplyr::select(Year, Site, Plot, lnrr_npp) %>%
   rename(anppRR_recovery=lnrr_npp)
@@ -625,7 +625,7 @@ anpp_reLcov <- npp_rr %>%
 {
 full_df_responses <- anpp_drt %>%
   full_join(bnpp_drt, by=c("Site","Plot","Drought","Grazing_num")) %>%
-  full_join(anpp_recov, by=c("Site","Plot")) %>%
+  full_join(anpp_relcov, by=c("Site","Plot")) %>%
   full_join(smoistRR_april, by=c("Year","Site","Plot")) %>%
   full_join(Annual_diff, by=c("Year","Site","Plot")) %>%
   full_join(C3P_diff, by=c("Year", "Site","Plot")) %>%
@@ -646,7 +646,7 @@ full_df_responses$Plot <- factor(paste(full_df_responses$Site, full_df_responses
   ggpairs(full_df_responses  %>% filter(Year==2021) %>% dplyr::select(anppRR_recovery, ANPPdrtRR, BNPPdrtRR, fxn_dist, lnrr_smoist, AnnualRelabun))
   ggpairs(full_df_responses  %>% filter(Year==2022) %>% dplyr::select(anppRR_recovery, ANPPdrtRR, BNPPdrtRR, fxn_dist, lnrr_smoist, AnnualRelabun))
   ggpairs(full_df_responses  %>% filter(Year==2023) %>% dplyr::select(anppRR_recovery, ANPPdrtRR, BNPPdrtRR, fxn_dist, lnrr_smoist, AnnualRelabun))
-  ggpairs(full_df_responses  %>% dplyr::select(anppRR_recovery, ANPPdrtRR, BNPPdrtRR, lnrr_smoist, AnnualRelabunMean, rain_year_ppt))
+  ggpairs(full_df_responses  %>% dplyr::select(anppRR_recovery, ANPPdrtRR, BNPPdrtRR, lnrr_smoist, Annual_diff, C3P_diff, rain_year_ppt))
 
 
   ## Full model with all 3 years and both sites
@@ -662,6 +662,8 @@ full_df_responses$Plot <- factor(paste(full_df_responses$Site, full_df_responses
   sem_rr_all_yrs <- psem(
     lmer(anppRR_recovery ~ Drought + Grazing_num + lnrr_smoist + ANPPdrtRR + BNPPdrtRR + C3P_diff + Annual_diff +
            rain_year_ppt + site_bin + (1 | PlotID) + (1 | SiteYear), data = data_4_rr),
+    lm(ANPPdrtRR ~ Drought + Grazing_num + site_bin, data = filter(data_4_rr, Year==2021)),
+    lm(BNPPdrtRR ~ Drought + Grazing_num + site_bin, data = filter(data_4_rr, Year==2021)),
     lmer(lnrr_smoist ~ Drought + Grazing_num + rain_year_ppt + site_bin +
            (1 | PlotID) + (1 | SiteYear), data = data_4_rr),
     lmer(C3P_diff ~ Drought + Grazing_num + ANPPdrtRR + rain_year_ppt + site_bin +
@@ -706,6 +708,19 @@ full_df_responses$Plot <- factor(paste(full_df_responses$Site, full_df_responses
   )
   summary(drt_grz_sem_rr_2022_fk, standardized = TRUE)
   
+  drt_grz_sem_rr_2023_fk <- psem(
+    lm(anppRR_recovery ~ Drought + Grazing_num + lnrr_smoist + ANPPdrtRR + BNPPdrtRR + C3P_diff + Annual_diff, data = filter(data_4_rr, Site=="FK" & Year==2023)),
+    lm(lnrr_smoist ~ Drought + Grazing_num, data = filter(data_4_rr, Site=="FK" & Year==2023)),
+    lm(ANPPdrtRR ~ Drought + Grazing_num, data = filter(data_4_rr, Site=="FK" & Year==2023)),
+    lm(BNPPdrtRR ~ Drought + Grazing_num, data = filter(data_4_rr, Site=="FK" & Year==2023)),
+    lm(C3P_diff ~ Drought + Grazing_num +ANPPdrtRR, data = filter(data_4_rr, Site=="FK" & Year==2023)),
+    lm(Annual_diff ~ Drought + Grazing_num+ANPPdrtRR, data = filter(data_4_rr, Site=="FK" & Year==2023)),
+    #    ANPPdrt %~~% BNPPdrt,   # same drought-year biomass harvest, so no clear direction
+    #    ANPPdrtRR %~~% lnrr_smoist,
+    C3P_diff %~~% Annual_diff,
+    data = filter(data_4_rr, Site=="FK" & Year==2023)
+  )
+  summary(drt_grz_sem_rr_2023_fk, standardized = TRUE)
   
   
   
@@ -890,8 +905,6 @@ drt_model_2023_FK <- psem(
 summary(drt_model_2023_FK)
 
 
-
-
 drt_model_fit <- psem(
   lm(anppRR_recovery ~ lnrr_smoist + ANPPdrtRR + BNPPdrtRR + AnnualRelabunMean + rain_year_ppt, data=full_df_responses),
   lm(lnrr_smoist ~ Drought, data=full_df_responses),
@@ -927,7 +940,6 @@ summary(drt_model_2023_fit, standardized=TRUE)
 
 ### OLD CODE PUTTING TOGETHER RR DATA FRAME
 
-
 npp_controls <- npp_master %>%
   filter(Drought==0) %>%
   group_by(Site, Year, Block, Paddock, npp_type) %>%
@@ -956,7 +968,7 @@ bnpp_drt <- npp_rr %>%
   dplyr::select(Site, Plot, Drought, Grazing_num, lnrr_npp) %>%
   rename(BNPPdrtRR=lnrr_npp)
 
-anpp_reLcov <- npp_rr %>%
+anpp_relcov <- npp_rr %>%
   filter(Year %in% 2021:2023 & npp_type=="ANPP") %>%
   dplyr::select(Year, Site, Plot, lnrr_npp) %>%
   rename(anppRR_recovery=lnrr_npp)
